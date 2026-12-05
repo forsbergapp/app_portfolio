@@ -23,6 +23,9 @@ body {
     flex-direction: row;
     align-items: center;
 }
+#otp_row > div{
+    margin: 0.1em;
+}
 #totp_row {
     display: flex;
     flex-direction: column;
@@ -31,6 +34,15 @@ body {
 }
 
 /*COMMON*/
+#otp_select.common_select_dropdown{
+    line-height: 1;
+}
+#otp_select.common_select{
+    min-width:8em;
+}
+#otp_select .common_select_dropdown_value{
+    overflow:unset;
+}
 #common_app_dialogues_profile_input_row,
 #common_app_profile_search_list_wrap{
 	visibility: hidden;

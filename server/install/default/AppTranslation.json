@@ -239,10 +239,10 @@
         "Locale": "en",
         "Text": "",
         "Document":{"ScreenshotStart":"[![OTP](/common/documents/screenshot_app9_small.webp)](/common/documents/screenshot_app9.webp)",
-                    "Description":"Authenticator app using Time-based One-Time Password (TOTP) SHA256 and One Time Password (OTP) key and is used for authenticating user activities when required", 
+                    "Description":"Authenticator app using Time-based One-Time Password (TOTP) SHA256/SHA-1 and One Time Password (OTP) key and is used for authenticating user activities when required", 
                     "Pattern":"OTP, TOTP", 
-                    "Technology":"TOTP using SHA256 key, UTC time and 30 seconds interval, OTP key using Base32", 
-                    "Reference":"RFC 3548, RFC 3648, RFC 4226, RFC 6238", 
+                    "Technology":"TOTP using default SHA256 key and SHA-1 for Github or other third party using SHA-1, UTC time and 30 seconds interval, OTP key using Base32", 
+                    "Reference":"RFC 3548, RFC 3648, RFC 4226, RFC 6238, RFC 4648", 
                     "Security":"OWASP",
                     "Comparison":[],
                     "ScreenshotEnd":[""]}

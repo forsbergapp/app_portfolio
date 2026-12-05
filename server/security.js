@@ -112,7 +112,7 @@ const securityOTPKeyCreate = () =>{
 /**
  * @name securityOTPKeyValidate
  * @description Validates OTP key has correct format
- *              otp key should be a string, use 26 characters and use characters A-Z or digits 234567 only
+ *              otp key should be a string, use 6-32 characters and use characters A-Z or digits 234567 only
  * @function
  * @param {string} otp_key
  * @returns {boolean}
@@ -120,82 +120,154 @@ const securityOTPKeyCreate = () =>{
 const securityOTPKeyValidate = otp_key =>
             otp_key !=null && 
             typeof otp_key=='string' && 
-            otp_key.length==26 && 
+            otp_key.length>=6 && otp_key.length<=32 &&
             otp_key.length == Array.from(otp_key).filter(character=>'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'.indexOf(character)>-1).length;
 
 /**
  * @name securityTOTPGenerate
  * @description Generates TOTP 6 digit value valid for 30 seconds using UTC timezone
- *              using HMAC and SHA256
+ *              using HMAC and SHA-256 or SHA-1
  * @function
  * @param {string} otp_key
+ * @param {'SHA-1' |'SHA-256'} encryption
  * @returns {Promise<{  totp_value:string,
  *                      expire:number}|null>}
  */
-const securityTOTPGenerate = async otp_key =>{
-    if (securityOTPKeyValidate(otp_key)){
-        const getTimeCounter = () =>{
-            // Time step in seconds
-            const timeStep = 30; 
-            // Use current time to UTC seconds
-            return Math.floor( Date.now() / 1000 / timeStep);
-        };
-    
-        /**
-         * @param {string} otp_key
-         * @param {*} message
-         */
-        const hmacSHA256 = async (otp_key, message) => {
-            const encoder = new TextEncoder();
-            const keyData = encoder.encode(otp_key);
-            const msgData = encoder.encode(message);
-    
-            const cryptoKey = await crypto.subtle.importKey(
-                'raw',
-                keyData,
-                { name: 'HMAC', hash: 'SHA-256' },
-                false,
-                ['sign']
-            );
-    
-            const signature = await crypto.subtle.sign('HMAC', cryptoKey, msgData);
+const securityTOTPGenerate = async (otp_key, encryption='SHA-256') =>{
+    if (encryption== 'SHA-256')
+        if (securityOTPKeyValidate(otp_key)){
+            const getTimeCounter = () =>{
+                // Time step in seconds
+                const timeStep = 30; 
+                // Use current time to UTC seconds
+                return Math.floor( Date.now() / 1000 / timeStep);
+            };
+        
+            /**
+             * @param {string} otp_key
+             * @param {*} message
+             */
+            const hmacSHA256 = async (otp_key, message) => {
+                const encoder = new TextEncoder();
+                const keyData = encoder.encode(otp_key);
+                const msgData = encoder.encode(message);
+        
+                const cryptoKey = await crypto.subtle.importKey(
+                    'raw',
+                    keyData,
+                    { name: 'HMAC', hash: 'SHA-256' },
+                    false,
+                    ['sign']
+                );
+        
+                const signature = await crypto.subtle.sign('HMAC', cryptoKey, msgData);
+                
+                return new Uint8Array(signature);
+            };
+            const timeCounter = getTimeCounter();
             
-            return new Uint8Array(signature);
-        };
-        const timeCounter = getTimeCounter();
+            // Convert time counter to byte array
+            const counterBytes = new Uint8Array(8);
+            for (let i = 0; i < 8; i++) {
+                counterBytes[7 - i] = (timeCounter >> (i * 8)) & 0xff;
+            }
         
-        // Convert time counter to byte array
-        const counterBytes = new Uint8Array(8);
-        for (let i = 0; i < 8; i++) {
-            counterBytes[7 - i] = (timeCounter >> (i * 8)) & 0xff;
+            // Generate HMAC-SHA256
+            const hmacResult = await hmacSHA256(otp_key, counterBytes);
+
+            // Extract dynamic binary code from HMAC result
+            const offset = hmacResult[hmacResult.length - 1] & 0xf;
+            
+            // Create a binary code from the extracted bytes
+            const binaryCode =
+                ((hmacResult[offset] & 0x7f) << 24) |
+                ((hmacResult[offset + 1] & 0xff) << 16) |
+                ((hmacResult[offset + 2] & 0xff) << 8) |
+                (hmacResult[offset + 3] & 0xff);
+        
+            // Modulo operation to get TOTP value within desired range
+            const totpValue = binaryCode % Math.pow(10, 6); // For a six-digit code
+        
+            //const millisecondsuntilnext = Math.floor((((timeCounter +1) *30) -  Date.now() / 1000) * 1000);
+            return {totp_value:totpValue.toString().padStart(6, '0'),// Return as string with leading zeros
+                    expire:(timeCounter +1) *30,
+                    }; 
         }
-    
-        // Generate HMAC-SHA256
-        const hmacResult = await hmacSHA256(otp_key, counterBytes);
-    
-        // Extract dynamic binary code from HMAC result
-        const offset = hmacResult[hmacResult.length - 1] & 0xf;
+        else{
+            //return null without any explication
+            return null;
+        }
+    else
+        return generateTOTPSHA1(otp_key)
         
-        // Create a binary code from the extracted bytes
-        const binaryCode =
-            ((hmacResult[offset] & 0x7f) << 24) |
-            ((hmacResult[offset + 1] & 0xff) << 16) |
-            ((hmacResult[offset + 2] & 0xff) << 8) |
-            (hmacResult[offset + 3] & 0xff);
-    
-        // Modulo operation to get TOTP value within desired range
-        const totpValue = binaryCode % Math.pow(10, 6); // For a six-digit code
-    
-        //const millisecondsuntilnext = Math.floor((((timeCounter +1) *30) -  Date.now() / 1000) * 1000);
-        return {totp_value:totpValue.toString().padStart(6, '0'),// Return as string with leading zeros
-                expire:(timeCounter +1) *30,
-                }; 
-    }
-    else{
-        //return null without any explication
-        return null;
-    }
 };
+/**
+ * @name generateTOTPSHA1
+ * @description Validates totp value for given otp key used by popular third party, 
+ *              slightly different algorithm compared to securityTOTPGenerate
+ * @function
+ * @param {string} secretBase32
+ * @param {number} timestamp
+ * @returns {{  totp_value:string,
+*               expire:number}|null}
+ */
+const generateTOTPSHA1 = (secretBase32, timestamp = Date.now()) =>{
+    // Decode Base32 secret (not HEX or UTF-8)
+    const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+
+    const cleanSecret = secretBase32
+                        .toUpperCase()
+                        .replace(/=+$/, "")
+                        .replace(/\s/g, "");
+
+    let bits = "";
+
+    for (const char of cleanSecret) {
+        const value = alphabet.indexOf(char);
+
+        if (value === -1) {
+            //return null without any explication
+            return null;
+        }
+
+        bits += value.toString(2).padStart(5, "0");
+    }
+
+    const keyBytes = [];
+
+    for (let i = 0; i + 8 <= bits.length; i += 8) {
+        keyBytes.push(parseInt(bits.slice(i, i + 8), 2));
+    }
+
+    const key = Buffer.from(keyBytes);
+
+    // Unix timestamp in seconds, divided into 30-second windows
+    const counter = Math.floor(timestamp / 1000 / 30);
+
+    // 8-byte big-endian counter
+    const message = Buffer.alloc(8);
+    message.writeBigUInt64BE(BigInt(counter));
+
+    // HMAC-SHA1
+    const hmac = Crypto
+                .createHmac("sha1", key)
+                .update(message)
+                .digest();
+
+    // RFC 4226 dynamic truncation
+    const offset = hmac[hmac.length - 1] & 0x0f;
+
+    const binary =
+                    ((hmac[offset] & 0x7f) << 24) |
+                    ((hmac[offset + 1] & 0xff) << 16) |
+                    ((hmac[offset + 2] & 0xff) << 8) |
+                    (hmac[offset + 3] & 0xff);
+
+    //Return 6 digits
+    return {totp_value:String(binary % 1000000).padStart(6, "0"),
+            expire:(counter +1) *30,
+            }; 
+}
 /**
  * @name securityTOTPValidate
  * @description Validates totp value for given otp key
